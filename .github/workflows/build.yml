@@ -59,12 +59,35 @@ jobs:
 
           python3 -c 'from PIL import Image; Image.new("RGB", (512, 512), (120, 0, 255)).save("pkg/sce_sys/icon0.png")'
 
-          # 4. Create GP4 project and build final PS4 .pkg
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" gp4_new pkg.gp4
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" gp4_proj_update --content_id IV0000-DS4R00001_00-DS4RAINBOW000001 pkg.gp4
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" gp4_file_add pkg/eboot.bin eboot.bin pkg.gp4
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" gp4_file_add pkg/sce_sys/param.sfo sce_sys/param.sfo pkg.gp4
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" gp4_file_add pkg/sce_sys/icon0.png sce_sys/icon0.png pkg.gp4
+          # 4. Write pkg.gp4 XML directly and build final PS4 .pkg
+          cat << 'EOF' > pkg.gp4
+          <?xml version="1.0" encoding="utf-8" standalone="yes"?>
+          <psproject fmt="gp4" version="1000">
+            <volume>
+              <volume_type>pkg_ps4_app</volume_type>
+              <volume_id>PS4VOLUME</volume_id>
+              <volume_ts>2026-01-01 00:00:00</volume_ts>
+              <package content_id="IV0000-DS4R00001_00-DS4RAINBOW000001" passcode="00000000000000000000000000000000" storage_type="digital50" app_type="full"/>
+              <chunk_info chunk_count="1" scenario_count="1">
+                <chunks>
+                  <chunk id="0" layer_no="0" label="Chunk #0"/>
+                </chunks>
+                <scenarios default_id="0">
+                  <scenario id="0" type="sp" initial_chunk_count="1" label="Scenario #0">0</scenario>
+                </scenarios>
+              </chunk_info>
+            </volume>
+            <files img_no="0">
+              <file targ_path="eboot.bin" orig_path="pkg/eboot.bin" chunks="0"/>
+              <file targ_path="sce_sys/param.sfo" orig_path="pkg/sce_sys/param.sfo" chunks="0"/>
+              <file targ_path="sce_sys/icon0.png" orig_path="pkg/sce_sys/icon0.png" chunks="0"/>
+            </files>
+            <rootdir>
+              <dir targ_name="sce_sys"/>
+            </rootdir>
+          </psproject>
+          EOF
+
           "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_build pkg.gp4 .
 
       - name: Upload PKG Artifact
