@@ -1,100 +1,114 @@
-name: Build PS4 PKG and PRX
+#include <stdint.h>
+#include <stdbool.h>
+#include <orbis/libkernel.h>
+#include <orbis/Pad.h>
+#include <orbis/UserService.h>
 
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:
+// Converts Hue (0-359) and Brightness (0-255) to RGB
+void hsvToRGB(int hue, uint8_t brightness, uint8_t &r, uint8_t &g, uint8_t &b) {
+    int region = hue / 60;
+    int remainder = (hue % 60) * 255 / 60;
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+    uint8_t baseR = 0, baseG = 0, baseB = 0;
+    switch (region) {
+        case 0:  baseR = 255;             baseG = remainder;       baseB = 0;               break;
+        case 1:  baseR = 255 - remainder; baseG = 255;             baseB = 0;               break;
+        case 2:  baseR = 0;               baseG = 255;             baseB = remainder;       break;
+        case 3:  baseR = 0;               baseG = 255 - remainder; baseB = 255;             break;
+        case 4:  baseR = remainder;       baseG = 0;               baseB = 255;             break;
+        default: baseR = 255;             baseG = 0;               baseB = 255 - remainder; break;
+    }
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+    r = (uint8_t)((baseR * brightness) / 255);
+    g = (uint8_t)((baseG * brightness) / 255);
+    b = (uint8_t)((baseB * brightness) / 255);
+}
 
-      - name: Install Dependencies and OpenOrbis Toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang lld curl tar make sed python3 python3-pil
-          SSL_URL=$(echo "aHR0cDovL3NlY3VyaXR5LnVidW50dS5jb20vdWJ1bnR1L3Bvb2wvbWFpbi9vL29wZW5zc2wvbGlic3NsMS4xXzEuMS4xZi0xdWJ1bnR1Mi4yNF9hbWQ2NC5kZWI=" | base64 -d)
-          curl -fSL "$SSL_URL" -o libssl1.1.deb
-          sudo dpkg -i libssl1.1.deb
-          rm -f libssl1.1.deb
-          mkdir -p "$HOME/OpenOrbis"
-          URL=$(printf "%s://%s/%s/%s" "https" "github.com" "OpenOrbis/OpenOrbis-PS4-Toolchain" "releases/download/v0.5.4/toolchain-llvm-18.tar.gz")
-          curl -fSL "$URL" -o toolchain.tar.gz
-          tar -xzf toolchain.tar.gz -C "$HOME/OpenOrbis"
-          rm -f toolchain.tar.gz
-          SDK_DIR=$(dirname "$(dirname "$(find "$HOME/OpenOrbis" -type d -name "linux" | head -n 1)")")
-          chmod +x "$SDK_DIR/bin/linux/"*
-          echo "OO_PS4_TOOLCHAIN=$SDK_DIR" >> "$GITHUB_ENV"
+void* rainbowLoop(void* arg) {
+    sceUserServiceInitialize(NULL);
+    scePadInit();
 
-      - name: Generate Custom Rainbow App Icon
-        run: |
-          python3 - << 'EOF'
-          import colorsys
-          from PIL import Image, ImageDraw
+    int userId = 0;
+    sceUserServiceGetInitialUser(&userId);
 
-          w, h = 512, 512
-          img = Image.new("RGB", (w, h))
-          pixels = img.load()
+    int padHandle = scePadOpen(userId, 0, 0, NULL);
+    if (padHandle < 0) {
+        return NULL;
+    }
 
-          for y in range(h):
-              for x in range(w):
-                  hue = ((x + y) / (w + h)) % 1.0
-                  r, g, b = [int(c * 255) for c in colorsys.hsv_to_rgb(hue, 0.9, 1.0)]
-                  pixels[x, y] = (r, g, b)
+    OrbisPadColor lightColor;
+    lightColor.a = 255;
 
-          draw = ImageDraw.Draw(img)
-          draw.rounded_rectangle([76, 136, 436, 376], radius=48, fill=(20, 20, 28), outline=(255, 255, 255), width=6)
-          draw.rounded_rectangle([126, 226, 386, 286], radius=24, fill=(255, 255, 255))
-          img.save("icon0.png", format="PNG")
-          EOF
+    OrbisPadData padData;
+    uint32_t prevButtons = 0;
 
-      - name: Build PS4 Homebrew PKG from Official Template
-        run: |
-          export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
-          SAMPLE_DIR=$(find "$OO_PS4_TOOLCHAIN" -type d -name "hello_world" | head -n 1)
-          cp -r "$SAMPLE_DIR" ./hello_world
+    int hue = 0;
+    int speed = 2;          // Range: 1 (slow) to 15 (fast)
+    int brightness = 255;   // Range: 30 (dim) to 255 (max)
+    bool paused = false;
 
-          rm -f hello_world/hello_world/*.cpp hello_world/hello_world/*.c
-          cp main.cpp hello_world/hello_world/main.cpp
+    while (true) {
+        if (scePadReadState(padHandle, &padData) == 0) {
+            uint32_t pressed = padData.buttons & ~prevButtons;
+            prevButtons = padData.buttons;
 
-          ICON_TARGET=$(find hello_world -name "icon0.png" | head -n 1)
-          if [ -n "$ICON_TARGET" ]; then
-            cp icon0.png "$ICON_TARGET"
-          else
-            mkdir -p hello_world/sce_sys
-            cp icon0.png hello_world/sce_sys/icon0.png
-          fi
+            // R1: Faster | L1: Slower
+            if (pressed & ORBIS_PAD_BUTTON_R1) {
+                if (speed < 15) speed += 1;
+            }
+            if (pressed & ORBIS_PAD_BUTTON_L1) {
+                if (speed > 1) speed -= 1;
+            }
 
-          sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService/g' hello_world/Makefile
-          sed -i 's/-lkernel/-lkernel -lScePad -lSceUserService/g' hello_world/Makefile
-          sed -i 's/Hello World/DualShock 4 Rainbow/g' hello_world/Makefile
-          sed -i 's/BREW00000/DS4R00001/g' hello_world/Makefile
+            // D-Pad Up: Brighter | D-Pad Down: Dimmer
+            if (pressed & ORBIS_PAD_BUTTON_UP) {
+                brightness += 35;
+                if (brightness > 255) brightness = 255;
+            }
+            if (pressed & ORBIS_PAD_BUTTON_DOWN) {
+                brightness -= 35;
+                if (brightness < 30) brightness = 30;
+            }
 
-          cd hello_world && make
+            // D-Pad Right / Left: Manual color step when paused
+            if (pressed & ORBIS_PAD_BUTTON_RIGHT) {
+                hue = (hue + 20) % 360;
+            }
+            if (pressed & ORBIS_PAD_BUTTON_LEFT) {
+                hue = (hue + 340) % 360;
+            }
 
-      - name: Build GoldHEN Background PRX Plugin from Official Template
-        run: |
-          LIB_DIR=$(find "$OO_PS4_TOOLCHAIN" -type d -name "library_example" | head -n 1)
-          cp -r "$LIB_DIR" ./library_example
+            // Touchpad Click (or L3 + R3 combo in-game): Pause / Resume rainbow
+            if ((pressed & ORBIS_PAD_BUTTON_TOUCH_PAD) ||
+                ((padData.buttons & ORBIS_PAD_BUTTON_L3) && (pressed & ORBIS_PAD_BUTTON_R3))) {
+                paused = !paused;
+            }
+        }
 
-          rm -f library_example/library_example/*.cpp library_example/library_example/*.c
-          cp main.cpp library_example/library_example/main.cpp
+        hsvToRGB(hue, (uint8_t)brightness, lightColor.r, lightColor.g, lightColor.b);
+        scePadSetLightBar(padHandle, &lightColor);
 
-          sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService/g' library_example/Makefile
-          sed -i 's/-lkernel/-lkernel -lScePad -lSceUserService/g' library_example/Makefile
+        if (!paused) {
+            hue = (hue + speed) % 360;
+        }
 
-          cd library_example && make
-          PRX_FILE=$(find . -name "*.prx" | head -n 1)
-          cp "$PRX_FILE" ../ds4_rainbow.prx
+        sceKernelUsleep(16000);
+    }
 
-      - name: Upload PKG and PRX Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: Dualshock-Rainbow-All-In-One
-          path: |
-            hello_world/**/*.pkg
-            ds4_rainbow.prx
+    scePadClose(padHandle);
+    return NULL;
+}
+
+#ifdef __PRX__
+// Runs automatically when loaded as a GoldHEN .prx plugin (no duplicate module_start)
+__attribute__((constructor)) void initPlugin() {
+    OrbisPthread thread;
+    scePthreadCreate(&thread, NULL, rainbowLoop, NULL, "DS4RainbowThread");
+}
+#else
+// Runs when launched as a standalone .pkg app
+int main() {
+    rainbowLoop(NULL);
+    return 0;
+}
+#endif
