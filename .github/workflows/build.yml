@@ -16,7 +16,7 @@ jobs:
       - name: Install Dependencies and OpenOrbis Toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld curl tar
+          sudo apt-get install -y clang lld curl tar python3 python3-pil
           mkdir -p "$HOME/OpenOrbis"
           URL=$(printf "https://%s/%s/%s" "github.com" "OpenOrbis/OpenOrbis-PS4-Toolchain" "releases/download/v0.5.4/toolchain-llvm-18.tar.gz")
           curl -fSL "$URL" -o toolchain.tar.gz
@@ -27,7 +27,39 @@ jobs:
           echo "OO_PS4_TOOLCHAIN=$SDK_DIR" >> "$GITHUB_ENV"
 
       - name: Build PS4 Homebrew PKG
-        run: make
+        run: |
+          mkdir -p build pkg/sce_sys
+
+          # 1. Compile main.cpp to ELF
+          clang++ --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables \
+            -I"$OO_PS4_TOOLCHAIN/include" -I"$OO_PS4_TOOLCHAIN/include/c++/v1" \
+            -c main.cpp -o build/main.o
+
+          ld.lld -m elf_x86_64 -pie --script "$OO_PS4_TOOLCHAIN/link.x" \
+            --eh-frame-hdr -o build/eboot.elf \
+            "$OO_PS4_TOOLCHAIN/lib/crt1.o" build/main.o \
+            -L"$OO_PS4_TOOLCHAIN/lib" -lc -lkernel -lc++ -lScePad -lSceUserService
+
+          # 2. Convert ELF to PS4 eboot.bin
+          "$OO_PS4_TOOLCHAIN/bin/linux/create-fself" -in=build/eboot.elf --out=pkg/eboot.bin --paid 0x3800000000000011
+
+          # 3. Generate param.sfo and 512x512 icon0.png
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_new pkg/sce_sys/param.sfo
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo APP_TYPE --type Integer --maxsize 4 --value 1
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo APP_VER --type Utf8 --maxsize 8 --value "01.00"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo ATTRIBUTE --type Integer --maxsize 4 --value 0
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo CATEGORY --type Utf8 --maxsize 4 --value "gd"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo CONTENT_ID --type Utf8 --maxsize 48 --value "IV0000-DS4R00001_00-DS4RAINBOW000001"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo DOWNLOAD_DATA_SIZE --type Integer --maxsize 4 --value 0
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo SYSTEM_VER --type Integer --maxsize 4 --value 0
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo TITLE --type Utf8 --maxsize 128 --value "DualShock 4 Rainbow"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo TITLE_ID --type Utf8 --maxsize 12 --value "DS4R00001"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo VERSION --type Utf8 --maxsize 8 --value "01.00"
+
+          python3 -c 'from PIL import Image; Image.new("RGB", (512, 512), (120, 0, 255)).save("pkg/sce_sys/icon0.png")'
+
+          # 4. Build final PS4 .pkg
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_build pkg/sce_sys/param.sfo pkg .
 
       - name: Upload PKG Artifact
         uses: actions/upload-artifact@v4
