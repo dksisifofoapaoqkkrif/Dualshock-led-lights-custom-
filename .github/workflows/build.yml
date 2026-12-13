@@ -16,7 +16,7 @@ jobs:
       - name: Install Dependencies and OpenOrbis Toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld curl tar python3 python3-pil
+          sudo apt-get install -y clang lld curl tar make sed
           SSL_URL=$(echo "aHR0cDovL3NlY3VyaXR5LnVidW50dS5jb20vdWJ1bnR1L3Bvb2wvbWFpbi9vL29wZW5zc2wvbGlic3NsMS4xXzEuMS4xZi0xdWJ1bnR1Mi4yNF9hbWQ2NC5kZWI=" | base64 -d)
           curl -fSL "$SSL_URL" -o libssl1.1.deb
           sudo dpkg -i libssl1.1.deb
@@ -30,71 +30,31 @@ jobs:
           chmod +x "$SDK_DIR/bin/linux/"*
           echo "OO_PS4_TOOLCHAIN=$SDK_DIR" >> "$GITHUB_ENV"
 
-      - name: Build PS4 Homebrew PKG
+      - name: Build PS4 Homebrew PKG from Official Template
         run: |
           export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
-          mkdir -p build pkg/sce_sys
+          SAMPLE_DIR=$(find "$OO_PS4_TOOLCHAIN" -type d -name "hello_world" | head -n 1)
+          cp -r "$SAMPLE_DIR" ./project
 
-          clang++ --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables \
-            -I"$OO_PS4_TOOLCHAIN/include" -I"$OO_PS4_TOOLCHAIN/include/c++/v1" \
-            -c main.cpp -o build/main.o
+          # Replace sample source with your main.cpp
+          rm -f project/source/* project/*.cpp project/*.c
+          if [ -d project/source ]; then
+            cp main.cpp project/source/main.cpp
+          else
+            cp main.cpp project/main.cpp
+          fi
 
-          ld.lld -m elf_x86_64 -pie --script "$OO_PS4_TOOLCHAIN/link.x" \
-            --eh-frame-hdr -o build/eboot.elf \
-            "$OO_PS4_TOOLCHAIN/lib/crt1.o" build/main.o \
-            -L"$OO_PS4_TOOLCHAIN/lib" -lc -lkernel -lc++ -lScePad -lSceUserService
+          # Add Pad and UserService libraries + customize title
+          sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService/g' project/Makefile
+          sed -i 's/-lkernel/-lkernel -lScePad -lSceUserService/g' project/Makefile
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry project/sce_sys/param.sfo TITLE --type Utf8 --maxsize 128 --value "DualShock 4 Rainbow"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry project/sce_sys/param.sfo TITLE_ID --type Utf8 --maxsize 12 --value "DS4R00001"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry project/sce_sys/param.sfo CONTENT_ID --type Utf8 --maxsize 48 --value "IV0000-DS4R00001_00-DS4RAINBOW000001"
 
-          "$OO_PS4_TOOLCHAIN/bin/linux/create-fself" -in=build/eboot.elf -eboot=pkg/eboot.bin --paid=0x3800000000000011 --ptype=fake
-
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_new pkg/sce_sys/param.sfo
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo APP_TYPE --type Integer --maxsize 4 --value 1
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo APP_VER --type Utf8 --maxsize 8 --value "01.00"
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo ATTRIBUTE --type Integer --maxsize 4 --value 0
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo CATEGORY --type Utf8 --maxsize 4 --value "gd"
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo CONTENT_ID --type Utf8 --maxsize 48 --value "IV0000-DS4R00001_00-DS4RAINBOW000001"
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo DOWNLOAD_DATA_SIZE --type Integer --maxsize 4 --value 0
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo FORMAT --type Utf8 --maxsize 4 --value "obs"
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo PUBTOOLINFO --type Utf8 --maxsize 512 --value "c_date=20260101,sdk_ver=05050000"
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo PUBTOOLVER --type Integer --maxsize 4 --value 0x02890000
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo SYSTEM_VER --type Integer --maxsize 4 --value 0x05050000
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo TITLE --type Utf8 --maxsize 128 --value "DualShock 4 Rainbow"
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo TITLE_ID --type Utf8 --maxsize 12 --value "DS4R00001"
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry pkg/sce_sys/param.sfo VERSION --type Utf8 --maxsize 8 --value "01.00"
-
-          python3 -c 'from PIL import Image; Image.new("RGB", (512, 512), (120, 0, 255)).save("pkg/sce_sys/icon0.png", format="PNG")'
-
-          cat << 'EOF' > pkg.gp4
-          <?xml version="1.0" encoding="utf-8" standalone="yes"?>
-          <psproject fmt="gp4" version="1000">
-            <volume>
-              <volume_type>pkg_ps4_app</volume_type>
-              <volume_id>PS4VOLUME</volume_id>
-              <volume_ts>2026-01-01 00:00:00</volume_ts>
-              <package content_id="IV0000-DS4R00001_00-DS4RAINBOW000001" passcode="12345678901234567890123456789012" storage_type="digital50" app_type="full"/>
-              <chunk_info chunk_count="1" scenario_count="1">
-                <chunks>
-                  <chunk id="0" layer_no="0" label="Chunk #0"/>
-                </chunks>
-                <scenarios default_id="0">
-                  <scenario id="0" type="sp" initial_chunk_count="1" label="Scenario #0">0</scenario>
-                </scenarios>
-              </chunk_info>
-            </volume>
-            <files img_no="0">
-              <file targ_path="eboot.bin" orig_path="pkg/eboot.bin" chunks="0"/>
-              <file targ_path="sce_sys/param.sfo" orig_path="pkg/sce_sys/param.sfo" chunks="0"/>
-              <file targ_path="sce_sys/icon0.png" orig_path="pkg/sce_sys/icon0.png" chunks="0"/>
-            </files>
-            <rootdir>
-              <dir targ_name="sce_sys"/>
-            </rootdir>
-          </psproject>
-          EOF
-
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_build pkg.gp4 .
+          cd project && make
 
       - name: Upload PKG Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Dualshock-Rainbow-PKG
-          path: "*.pkg"
+          path: "project/*.pkg"
