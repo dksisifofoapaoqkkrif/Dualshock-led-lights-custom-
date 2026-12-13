@@ -4,7 +4,6 @@
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
 
-// Converts Hue (0-359) and Brightness (0-255) to RGB
 void hsvToRGB(int hue, uint8_t brightness, uint8_t &r, uint8_t &g, uint8_t &b) {
     int region = hue / 60;
     int remainder = (hue % 60) * 255 / 60;
@@ -25,15 +24,19 @@ void hsvToRGB(int hue, uint8_t brightness, uint8_t &r, uint8_t &g, uint8_t &b) {
 }
 
 void* rainbowLoop(void* arg) {
+    // Wait 3 seconds so the game finishes initializing scePad first
+    sceKernelUsleep(3000000);
+
     sceUserServiceInitialize(NULL);
     scePadInit();
 
     int userId = 0;
     sceUserServiceGetInitialUser(&userId);
 
-    int padHandle = scePadOpen(userId, 0, 0, NULL);
+    // Try getting the game's existing pad handle first, otherwise open a new one
+    int padHandle = scePadGetHandle(userId, 0, 0);
     if (padHandle < 0) {
-        return NULL;
+        padHandle = scePadOpen(userId, 0, 0, NULL);
     }
 
     OrbisPadColor lightColor;
@@ -43,50 +46,53 @@ void* rainbowLoop(void* arg) {
     uint32_t prevButtons = 0;
 
     int hue = 0;
-    int speed = 2;          // Range: 1 (slow) to 15 (fast)
-    int brightness = 255;   // Range: 30 (dim) to 255 (max)
+    int speed = 2;
+    int brightness = 255;
     bool paused = false;
 
     while (true) {
-        if (scePadReadState(padHandle, &padData) == 0) {
-            uint32_t pressed = padData.buttons & ~prevButtons;
-            prevButtons = padData.buttons;
-
-            // R1: Faster | L1: Slower
-            if (pressed & ORBIS_PAD_BUTTON_R1) {
-                if (speed < 15) speed += 1;
-            }
-            if (pressed & ORBIS_PAD_BUTTON_L1) {
-                if (speed > 1) speed -= 1;
-            }
-
-            // D-Pad Up: Brighter | D-Pad Down: Dimmer
-            if (pressed & ORBIS_PAD_BUTTON_UP) {
-                brightness += 35;
-                if (brightness > 255) brightness = 255;
-            }
-            if (pressed & ORBIS_PAD_BUTTON_DOWN) {
-                brightness -= 35;
-                if (brightness < 30) brightness = 30;
-            }
-
-            // D-Pad Right / Left: Manual color step when paused
-            if (pressed & ORBIS_PAD_BUTTON_RIGHT) {
-                hue = (hue + 20) % 360;
-            }
-            if (pressed & ORBIS_PAD_BUTTON_LEFT) {
-                hue = (hue + 340) % 360;
-            }
-
-            // Touchpad Click (or L3 + R3 combo in-game): Pause / Resume rainbow
-            if ((pressed & ORBIS_PAD_BUTTON_TOUCH_PAD) ||
-                ((padData.buttons & ORBIS_PAD_BUTTON_L3) && (pressed & ORBIS_PAD_BUTTON_R3))) {
-                paused = !paused;
-            }
+        // Re-acquire handle if game reopened controller
+        int activeHandle = scePadGetHandle(userId, 0, 0);
+        if (activeHandle >= 0) {
+            padHandle = activeHandle;
+        } else if (padHandle < 0) {
+            padHandle = scePadOpen(userId, 0, 0, NULL);
         }
 
-        hsvToRGB(hue, (uint8_t)brightness, lightColor.r, lightColor.g, lightColor.b);
-        scePadSetLightBar(padHandle, &lightColor);
+        if (padHandle >= 0) {
+            if (scePadReadState(padHandle, &padData) == 0) {
+                uint32_t pressed = padData.buttons & ~prevButtons;
+                prevButtons = padData.buttons;
+
+                if (pressed & ORBIS_PAD_BUTTON_R1) {
+                    if (speed < 15) speed += 1;
+                }
+                if (pressed & ORBIS_PAD_BUTTON_L1) {
+                    if (speed > 1) speed -= 1;
+                }
+                if (pressed & ORBIS_PAD_BUTTON_UP) {
+                    brightness += 35;
+                    if (brightness > 255) brightness = 255;
+                }
+                if (pressed & ORBIS_PAD_BUTTON_DOWN) {
+                    brightness -= 35;
+                    if (brightness < 30) brightness = 30;
+                }
+                if (pressed & ORBIS_PAD_BUTTON_RIGHT) {
+                    hue = (hue + 20) % 360;
+                }
+                if (pressed & ORBIS_PAD_BUTTON_LEFT) {
+                    hue = (hue + 340) % 360;
+                }
+                if ((pressed & ORBIS_PAD_BUTTON_TOUCH_PAD) ||
+                    ((padData.buttons & ORBIS_PAD_BUTTON_L3) && (pressed & ORBIS_PAD_BUTTON_R3))) {
+                    paused = !paused;
+                }
+            }
+
+            hsvToRGB(hue, (uint8_t)brightness, lightColor.r, lightColor.g, lightColor.b);
+            scePadSetLightBar(padHandle, &lightColor);
+        }
 
         if (!paused) {
             hue = (hue + speed) % 360;
@@ -95,18 +101,15 @@ void* rainbowLoop(void* arg) {
         sceKernelUsleep(16000);
     }
 
-    scePadClose(padHandle);
     return NULL;
 }
 
 #ifdef __PRX__
-// Runs automatically when loaded as a GoldHEN .prx plugin (no duplicate module_start)
 __attribute__((constructor)) void initPlugin() {
     OrbisPthread thread;
     scePthreadCreate(&thread, NULL, rainbowLoop, NULL, "DS4RainbowThread");
 }
 #else
-// Runs when launched as a standalone .pkg app
 int main() {
     rainbowLoop(NULL);
     return 0;
