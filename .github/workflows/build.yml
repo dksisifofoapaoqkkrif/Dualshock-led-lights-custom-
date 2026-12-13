@@ -22,8 +22,9 @@ jobs:
           curl -fSL "$URL" -o toolchain.tar.gz
           tar -xzf toolchain.tar.gz -C "$HOME/OpenOrbis"
           rm -f toolchain.tar.gz
-          chmod +x "$HOME/OpenOrbis/bin/linux/"*
-          echo "OO_PS4_TOOLCHAIN=$HOME/OpenOrbis" >> "$GITHUB_ENV"
+          SDK_DIR=$(dirname "$(dirname "$(find "$HOME/OpenOrbis" -type d -name "linux" | head -n 1)")")
+          chmod +x "$SDK_DIR/bin/linux/"*
+          echo "OO_PS4_TOOLCHAIN=$SDK_DIR" >> "$GITHUB_ENV"
 
       - name: Build PS4 Homebrew PKG
         run: make
