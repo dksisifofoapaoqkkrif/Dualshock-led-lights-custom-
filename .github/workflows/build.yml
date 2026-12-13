@@ -87,9 +87,8 @@ jobs:
           sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService/g' library_example/Makefile
           sed -i 's/-lkernel/-lkernel -lScePad -lSceUserService/g' library_example/Makefile
 
-          cd library_example && make
-          PRX_FILE=$(find . -name "*.prx" | head -n 1)
-          cp "$PRX_FILE" ../ds4_rainbow.prx
+          cd library_example && make libExample.prx
+          cp libExample.prx ../ds4_rainbow.prx
 
       - name: Upload PKG and PRX Artifacts
         uses: actions/upload-artifact@v4
