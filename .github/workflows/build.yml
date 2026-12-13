@@ -8,12 +8,19 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: openorbis/toolchain:latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Install Dependencies and OpenOrbis Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld curl tar
+          mkdir -p $HOME/OpenOrbis
+          curl -L https://github.com | tar -xz -C $HOME/OpenOrbis
+          chmod +x $HOME/OpenOrbis/bin/linux/*
+          echo "OO_PS4_TOOLCHAIN=$HOME/OpenOrbis" >> $GITHUB_ENV
 
       - name: Build PS4 Homebrew PKG
         run: make
