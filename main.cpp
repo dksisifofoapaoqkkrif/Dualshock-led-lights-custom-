@@ -99,19 +99,16 @@ void* rainbowLoop(void* arg) {
     return NULL;
 }
 
-// Entry point for standalone PS4 .pkg app
+#ifdef __PRX__
+// Runs automatically when loaded as a GoldHEN .prx plugin (no duplicate module_start)
+__attribute__((constructor)) void initPlugin() {
+    OrbisPthread thread;
+    scePthreadCreate(&thread, NULL, rainbowLoop, NULL, "DS4RainbowThread");
+}
+#else
+// Runs when launched as a standalone .pkg app
 int main() {
     rainbowLoop(NULL);
     return 0;
 }
-
-// Entry points for GoldHEN .prx plugin (runs in background thread)
-extern "C" int module_start(size_t argc, const void* args) {
-    OrbisPthread thread;
-    scePthreadCreate(&thread, NULL, rainbowLoop, NULL, "DS4RainbowThread");
-    return 0;
-}
-
-extern "C" int module_stop(size_t argc, const void* args) {
-    return 0;
-}
+#endif
