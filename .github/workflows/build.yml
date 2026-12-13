@@ -28,6 +28,7 @@ jobs:
 
       - name: Build PS4 Homebrew PKG
         run: |
+          export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
           mkdir -p build pkg/sce_sys
 
           # 1. Compile main.cpp to ELF
@@ -40,7 +41,7 @@ jobs:
             "$OO_PS4_TOOLCHAIN/lib/crt1.o" build/main.o \
             -L"$OO_PS4_TOOLCHAIN/lib" -lc -lkernel -lc++ -lScePad -lSceUserService
 
-          # 2. Convert ELF to PS4 eboot.bin (using -eboot= flag)
+          # 2. Convert ELF to PS4 eboot.bin
           "$OO_PS4_TOOLCHAIN/bin/linux/create-fself" -in=build/eboot.elf -eboot=pkg/eboot.bin --paid 0x3800000000000011
 
           # 3. Generate param.sfo and 512x512 icon0.png
