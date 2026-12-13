@@ -40,7 +40,6 @@ jobs:
           img = Image.new("RGB", (w, h))
           pixels = img.load()
 
-          # Diagonal smooth rainbow gradient
           for y in range(h):
               for x in range(w):
                   hue = ((x + y) / (w + h)) % 1.0
@@ -48,7 +47,6 @@ jobs:
                   pixels[x, y] = (r, g, b)
 
           draw = ImageDraw.Draw(img)
-          # Dark rounded center badge + glowing lightbar graphic
           draw.rounded_rectangle([76, 136, 436, 376], radius=48, fill=(20, 20, 28), outline=(255, 255, 255), width=6)
           draw.rounded_rectangle([126, 226, 386, 286], radius=24, fill=(255, 255, 255))
           img.save("icon0.png", format="PNG")
@@ -63,7 +61,6 @@ jobs:
           rm -f hello_world/hello_world/*.cpp hello_world/hello_world/*.c
           cp main.cpp hello_world/hello_world/main.cpp
 
-          # Inject custom 512x512 icon0.png into template
           ICON_TARGET=$(find hello_world -name "icon0.png" | head -n 1)
           if [ -n "$ICON_TARGET" ]; then
             cp icon0.png "$ICON_TARGET"
@@ -79,23 +76,20 @@ jobs:
 
           cd hello_world && make
 
-      - name: Build GoldHEN Background PRX Plugin
+      - name: Build GoldHEN Background PRX Plugin from Official Template
         run: |
-          mkdir -p prx_out
-          clang++ --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables \
-            -I"$OO_PS4_TOOLCHAIN/include" -I"$OO_PS4_TOOLCHAIN/include/c++/v1" \
-            -c main.cpp -o prx_out/plugin.o
+          LIB_DIR=$(find "$OO_PS4_TOOLCHAIN" -type d -name "library_example" | head -n 1)
+          cp -r "$LIB_DIR" ./library_example
 
-          ld.lld -m elf_x86_64 -shared --script "$OO_PS4_TOOLCHAIN/link.x" \
-            --eh-frame-hdr -o prx_out/ds4_rainbow.elf \
-            prx_out/plugin.o \
-            -L"$OO_PS4_TOOLCHAIN/lib" -lc -lkernel -lc++ -lScePad -lSceUserService
+          rm -f library_example/library_example/*.cpp library_example/library_example/*.c
+          cp main.cpp library_example/library_example/main.cpp
 
-          "$OO_PS4_TOOLCHAIN/bin/linux/create-fself" \
-            -in=prx_out/ds4_rainbow.elf \
-            --lib=prx_out/ds4_rainbow.prx \
-            --paid=0x3800000000000011 \
-            --ptype=fake
+          sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService/g' library_example/Makefile
+          sed -i 's/-lkernel/-lkernel -lScePad -lSceUserService/g' library_example/Makefile
+
+          cd library_example && make
+          PRX_FILE=$(find . -name "*.prx" | head -n 1)
+          cp "$PRX_FILE" ../ds4_rainbow.prx
 
       - name: Upload PKG and PRX Artifacts
         uses: actions/upload-artifact@v4
@@ -103,4 +97,4 @@ jobs:
           name: Dualshock-Rainbow-All-In-One
           path: |
             hello_world/**/*.pkg
-            prx_out/ds4_rainbow.prx
+            ds4_rainbow.prx
