@@ -1,4 +1,4 @@
-name: Build PS4 PKG and PRX
+name: Build PS4 PKG
 
 on:
   push:
@@ -52,7 +52,7 @@ jobs:
           img.save("icon0.png", format="PNG")
           EOF
 
-      - name: Build PS4 Homebrew PKG from Official Template
+      - name: Build PS4 Homebrew PKG with TV Menu
         run: |
           export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
           SAMPLE_DIR=$(find "$OO_PS4_TOOLCHAIN" -type d -name "hello_world" | head -n 1)
@@ -69,31 +69,15 @@ jobs:
             cp icon0.png hello_world/sce_sys/icon0.png
           fi
 
-          sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService/g' hello_world/Makefile
-          sed -i 's/-lkernel/-lkernel -lScePad -lSceUserService/g' hello_world/Makefile
+          sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService -lSceVideoOut/g' hello_world/Makefile
+          sed -i 's/-lkernel/-lkernel -lScePad -lSceUserService -lSceVideoOut/g' hello_world/Makefile
           sed -i 's/Hello World/DualShock 4 Rainbow/g' hello_world/Makefile
           sed -i 's/BREW00000/DS4R00001/g' hello_world/Makefile
 
           cd hello_world && make
 
-      - name: Build GoldHEN Background PRX Plugin from Official Template
-        run: |
-          LIB_DIR=$(find "$OO_PS4_TOOLCHAIN" -type d -name "library_example" | head -n 1)
-          cp -r "$LIB_DIR" ./library_example
-
-          rm -f library_example/library_example/*.cpp library_example/library_example/*.c
-          cp main.cpp library_example/library_example/main.cpp
-
-          sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService/g' library_example/Makefile
-          sed -i 's/-lkernel/-lkernel -lScePad -lSceUserService/g' library_example/Makefile
-
-          cd library_example && make libExample.prx
-          cp libExample.prx ../ds4_rainbow.prx
-
-      - name: Upload PKG and PRX Artifacts
+      - name: Upload PKG Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Dualshock-Rainbow-All-In-One
-          path: |
-            hello_world/**/*.pkg
-            ds4_rainbow.prx
+          name: Dualshock-Rainbow-Menu-PKG
+          path: "hello_world/**/*.pkg"
