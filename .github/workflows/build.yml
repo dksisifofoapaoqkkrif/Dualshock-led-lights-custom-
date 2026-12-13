@@ -44,12 +44,14 @@ jobs:
             cp main.cpp project/main.cpp
           fi
 
-          # Add Pad and UserService libraries + customize title
+          # Add Pad and UserService libraries + customize title in the actual param.sfo path
           sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService/g' project/Makefile
           sed -i 's/-lkernel/-lkernel -lScePad -lSceUserService/g' project/Makefile
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry project/sce_sys/param.sfo TITLE --type Utf8 --maxsize 128 --value "DualShock 4 Rainbow"
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry project/sce_sys/param.sfo TITLE_ID --type Utf8 --maxsize 12 --value "DS4R00001"
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry project/sce_sys/param.sfo CONTENT_ID --type Utf8 --maxsize 48 --value "IV0000-DS4R00001_00-DS4RAINBOW000001"
+
+          SFO_PATH=$(find project -name "param.sfo" | head -n 1)
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry "$SFO_PATH" TITLE --type Utf8 --maxsize 128 --value "DualShock 4 Rainbow"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry "$SFO_PATH" TITLE_ID --type Utf8 --maxsize 12 --value "DS4R00001"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" sfo_setentry "$SFO_PATH" CONTENT_ID --type Utf8 --maxsize 48 --value "IV0000-DS4R00001_00-DS4RAINBOW000001"
 
           cd project && make
 
@@ -57,4 +59,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Dualshock-Rainbow-PKG
-          path: "project/*.pkg"
+          path: "project/**/*.pkg"
