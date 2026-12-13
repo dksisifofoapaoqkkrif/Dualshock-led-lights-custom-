@@ -34,24 +34,22 @@ jobs:
         run: |
           export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
           SAMPLE_DIR=$(find "$OO_PS4_TOOLCHAIN" -type d -name "hello_world" | head -n 1)
-          cp -r "$SAMPLE_DIR" ./project
+          cp -r "$SAMPLE_DIR" ./hello_world
 
-          rm -f project/source/* project/*.cpp project/*.c
-          if [ -d project/source ]; then
-            cp main.cpp project/source/main.cpp
-          else
-            cp main.cpp project/main.cpp
-          fi
+          # Replace sample source in hello_world/hello_world/
+          rm -f hello_world/hello_world/*.cpp hello_world/hello_world/*.c
+          cp main.cpp hello_world/hello_world/main.cpp
 
-          sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService/g' project/Makefile
-          sed -i 's/-lkernel/-lkernel -lScePad -lSceUserService/g' project/Makefile
-          sed -i 's/Hello World/DualShock 4 Rainbow/g' project/Makefile
-          sed -i 's/BREW00000/DS4R00001/g' project/Makefile
+          # Add Pad and UserService libraries + customize title
+          sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService/g' hello_world/Makefile
+          sed -i 's/-lkernel/-lkernel -lScePad -lSceUserService/g' hello_world/Makefile
+          sed -i 's/Hello World/DualShock 4 Rainbow/g' hello_world/Makefile
+          sed -i 's/BREW00000/DS4R00001/g' hello_world/Makefile
 
-          cd project && make
+          cd hello_world && make
 
       - name: Upload PKG Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Dualshock-Rainbow-PKG
-          path: "project/**/*.pkg"
+          path: "hello_world/**/*.pkg"
