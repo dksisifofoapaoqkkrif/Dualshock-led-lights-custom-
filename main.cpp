@@ -10,7 +10,6 @@
 #define HEIGHT 1080
 #define FB_SIZE (WIDTH * HEIGHT * 4)
 
-// HSV (Hue 0-359, Brightness 0-255) zu RGB
 void hsvToRGB(int hue, uint8_t brightness, uint8_t &r, uint8_t &g, uint8_t &b) {
     int region = hue / 60;
     int remainder = (hue % 60) * 255 / 60;
@@ -30,7 +29,6 @@ void hsvToRGB(int hue, uint8_t brightness, uint8_t &r, uint8_t &g, uint8_t &b) {
     b = (uint8_t)((baseB * brightness) / 255);
 }
 
-// Zeichnet ein gefülltes Rechteck auf den TV-Bildschirm
 void drawRect(uint32_t* fb, int x, int y, int w, int h, uint8_t r, uint8_t g, uint8_t b) {
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
@@ -46,7 +44,6 @@ void drawRect(uint32_t* fb, int x, int y, int w, int h, uint8_t r, uint8_t g, ui
     }
 }
 
-// Zeichnet einen Rahmen
 void drawBorder(uint32_t* fb, int x, int y, int w, int h, int thickness, uint8_t r, uint8_t g, uint8_t b) {
     drawRect(fb, x, y, w, thickness, r, g, b);
     drawRect(fb, x, y + h - thickness, w, thickness, r, g, b);
@@ -62,9 +59,9 @@ int main() {
     sceUserServiceGetInitialUser(&userId);
     int padHandle = scePadOpen(userId, 0, 0, NULL);
 
-    // PS4 VideoOut für TV-Menü initialisieren
     int video = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, NULL);
-    int flipQueue = sceKernelCreateEqueue(&flipQueue, "FlipQueue");
+    OrbisKernelEqueue flipQueue;
+    sceKernelCreateEqueue(&flipQueue, "FlipQueue");
     sceVideoOutAddFlipEvent(flipQueue, video, NULL);
 
     off_t directMemOff = 0;
@@ -88,7 +85,6 @@ int main() {
     OrbisPadData padData;
     uint32_t prevButtons = 0;
 
-    // Menü-Variablen
     int selectedRow = 0;      // 0: Modus, 1: Speed, 2: Helligkeit, 3: Feste Farbe
     int mode = 0;             // 0: Regenbogen, 1: Pulsieren, 2: Stroboskop, 3: Feste Farbe
     int speed = 3;            // 1 bis 15
@@ -108,11 +104,9 @@ int main() {
             uint32_t pressed = padData.buttons & ~prevButtons;
             prevButtons = padData.buttons;
 
-            // Menü-Zeile wechseln (Hoch / Runter)
             if (pressed & ORBIS_PAD_BUTTON_DOWN) selectedRow = (selectedRow + 1) % 4;
             if (pressed & ORBIS_PAD_BUTTON_UP)   selectedRow = (selectedRow + 3) % 4;
 
-            // Wert ändern (Links / Rechts)
             if (pressed & ORBIS_PAD_BUTTON_RIGHT) {
                 if (selectedRow == 0) mode = (mode + 1) % 4;
                 if (selectedRow == 1 && speed < 15) speed++;
@@ -126,24 +120,22 @@ int main() {
                 if (selectedRow == 3) { presetColor = (presetColor + 5) % 6; mode = 3; }
             }
 
-            // X oder Touchpad: Pause / Start
             if ((pressed & ORBIS_PAD_BUTTON_CROSS) || (pressed & ORBIS_PAD_BUTTON_TOUCH_PAD)) {
                 paused = !paused;
             }
         }
 
-        // Farbe je nach Modus berechnen
-        if (mode == 0) { // Regenbogen
+        if (mode == 0) {
             hsvToRGB(hue, (uint8_t)brightness, lightColor.r, lightColor.g, lightColor.b);
             if (!paused) hue = (hue + speed) % 360;
-        } else if (mode == 1) { // Pulsieren
+        } else if (mode == 1) {
             hsvToRGB(hue, (uint8_t)((pulseVal * brightness) / 255), lightColor.r, lightColor.g, lightColor.b);
             if (!paused) {
                 pulseVal += pulseDir * (speed / 2 + 1);
                 if (pulseVal <= 20) { pulseVal = 20; pulseDir = 4; hue = (hue + 45) % 360; }
                 if (pulseVal >= 255) { pulseVal = 255; pulseDir = -4; }
             }
-        } else if (mode == 2) { // Stroboskop
+        } else if (mode == 2) {
             strobeCounter++;
             if (!paused && (strobeCounter % (18 - speed) == 0)) {
                 hue = (hue + 60) % 360;
@@ -153,7 +145,7 @@ int main() {
             } else {
                 lightColor.r = 0; lightColor.g = 0; lightColor.b = 0;
             }
-        } else { // Feste Farbe
+        } else {
             if (presetColor == 5) {
                 lightColor.r = lightColor.g = lightColor.b = (uint8_t)brightness;
             } else {
@@ -165,38 +157,37 @@ int main() {
             scePadSetLightBar(padHandle, &lightColor);
         }
 
-        // TV-Menü zeichnen
         uint32_t* fb = buffers[frameIdx];
-        drawRect(fb, 0, 0, WIDTH, HEIGHT, 16, 18, 26); // Dunkler Hintergrund
+        drawRect(fb, 0, 0, WIDTH, HEIGHT, 16, 18, 26);
 
-        // Obere Live-Lightbar-Vorschau
+        // Live-Vorschau der Lightbar oben
         drawBorder(fb, 360, 100, 1200, 160, 6, 255, 255, 255);
         drawRect(fb, 370, 110, 1180, 140, lightColor.r, lightColor.g, lightColor.b);
 
-        // Menü-Box in der Mitte
+        // Menü-Box
         drawRect(fb, 360, 320, 1200, 620, 26, 30, 42);
         drawBorder(fb, 360, 320, 1200, 620, 4, 90, 100, 130);
 
-        // Auswahl-Rahmen für aktive Zeile
+        // Auswahl-Rahmen
         int rowY[4] = {370, 500, 630, 760};
         drawBorder(fb, 400, rowY[selectedRow] - 15, 1120, 105, 5, 0, 220, 255);
 
-        // Zeile 1: Modus (4 Kästchen: Regenbogen, Pulsieren, Strobe, Feste Farbe)
+        // Zeile 1: Modus (Regenbogen, Pulsieren, Stroboskop, Feste Farbe)
         for (int m = 0; m < 4; m++) {
             int bx = 440 + (m * 265);
             if (m == mode) drawRect(fb, bx, rowY[0], 235, 75, 0, 200, 255);
             else drawRect(fb, bx, rowY[0], 235, 75, 55, 62, 82);
         }
 
-        // Zeile 2: Geschwindigkeit (Fortschrittsbalken 1-15)
+        // Zeile 2: Geschwindigkeit
         drawRect(fb, 440, rowY[1] + 15, 1040, 45, 50, 55, 75);
         drawRect(fb, 440, rowY[1] + 15, (1040 * speed) / 15, 45, 80, 240, 140);
 
-        // Zeile 3: Helligkeit (Fortschrittsbalken)
+        // Zeile 3: Helligkeit
         drawRect(fb, 440, rowY[2] + 15, 1040, 45, 50, 55, 75);
         drawRect(fb, 440, rowY[2] + 15, (1040 * brightness) / 255, 45, 255, 200, 60);
 
-        // Zeile 4: 6 Farb-Presets (Rot, Blau, Grün, Lila, Cyan, Weiß)
+        // Zeile 4: 6 Farb-Presets
         uint8_t pColors[6][3] = {{255,30,30}, {30,90,255}, {30,230,80}, {190,40,255}, {30,230,240}, {255,255,255}};
         for (int c = 0; c < 6; c++) {
             int cx = 440 + (c * 175);
