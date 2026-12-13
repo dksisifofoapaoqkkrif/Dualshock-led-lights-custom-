@@ -70,7 +70,7 @@ jobs:
               <volume_type>pkg_ps4_app</volume_type>
               <volume_id>PS4VOLUME</volume_id>
               <volume_ts>2026-01-01 00:00:00</volume_ts>
-              <package content_id="IV0000-DS4R00001_00-DS4RAINBOW000001" passcode="00000000000000000000000000000000" storage_type="digital50" app_type="full"/>
+              <package content_id="IV0000-DS4R00001_00-DS4RAINBOW000001" passcode="12345678901234567890123456789012" storage_type="digital50" app_type="full"/>
               <chunk_info chunk_count="1" scenario_count="1">
                 <chunks>
                   <chunk id="0" layer_no="0" label="Chunk #0"/>
