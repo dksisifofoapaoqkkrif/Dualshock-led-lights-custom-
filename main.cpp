@@ -1,34 +1,47 @@
-name: Build PS4 PKG
+#include <stdint.h>
+#include <orbis/libkernel.h>
+#include <orbis/Pad.h>
+#include <orbis/UserService.h>
 
-on:
-  push:
-    branches: [ "main" ]
-  workflow_dispatch:
+void hueToRGB(int hue, uint8_t &r, uint8_t &g, uint8_t &b) {
+    int region = hue / 60;
+    int remainder = (hue % 60) * 255 / 60;
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+    switch (region) {
+        case 0:  r = 255;             g = remainder;       b = 0;               break;
+        case 1:  r = 255 - remainder; g = 255;             b = 0;               break;
+        case 2:  r = 0;               g = 255;             b = remainder;       break;
+        case 3:  r = 0;               g = 255 - remainder; b = 255;             break;
+        case 4:  r = remainder;       g = 0;               b = 255;             break;
+        default: r = 255;             g = 0;               b = 255 - remainder; break;
+    }
+}
 
-      - name: Setup OpenOrbis PS4 Toolchain
-        run: |
-          wget https://github.com
-          mkdir -p /opt/OpenOrbis-PS4-Toolchain
-          tar -xzf OpenOrbis-PS4-Toolchain-v0.5.3.tar.gz -C /opt/OpenOrbis-PS4-Toolchain
-          echo "OO_PS4_TOOLCHAIN=/opt/OpenOrbis-PS4-Toolchain" >> $GITHUB_ENV
+int main() {
+    sceUserServiceInitialize(NULL);
+    scePadInit();
 
-      - name: Copy Sample Template & Build
-        run: |
-          cp -r /opt/OpenOrbis-PS4-Toolchain/samples/hello_world ./build_project
-          cp main.cpp ./build_project/hello_world/main.cpp
-          sed -i 's/-lSceLibcInternal/-lSceLibcInternal -lScePad -lSceUserService/g' ./build_project/hello_world/Makefile
-          cd ./build_project/hello_world
-          make
+    int userId = 0;
+    sceUserServiceGetInitialUser(&userId);
 
-      - name: Upload Compiled PKG
-        uses: actions/upload-artifact@v4
-        with:
-          name: PS4-Rainbow-LED
-          path: ./build_project/hello_world/*.pkg
+    int padHandle = scePadOpen(userId, 0, 0, NULL);
+    if (padHandle < 0) {
+        return -1;
+    }
+
+    OrbisPadColor lightColor;
+    lightColor.a = 255;
+
+    int hue = 0;
+
+    while (true) {
+        hueToRGB(hue, lightColor.r, lightColor.g, lightColor.b);
+        scePadSetLightBar(padHandle, &lightColor);
+
+        hue = (hue + 2) % 360;
+        sceKernelUsleep(16000);
+    }
+
+    scePadClose(padHandle);
+    return 0;
+}
